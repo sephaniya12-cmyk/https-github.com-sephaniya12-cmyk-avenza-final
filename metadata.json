@@ -1,0 +1,11 @@
+{
+  "name": "Avenza",
+  "description": "AI-assisted healthcare management platform for patients, elderly users, and caregivers to organize fragmented health information, medications, appointments, and emergency records.",
+  "requestFramePermissions": [
+    "microphone"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
+
