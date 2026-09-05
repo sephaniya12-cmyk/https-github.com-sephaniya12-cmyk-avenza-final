@@ -20,6 +20,9 @@ import {
   AISummaryData,
   VerificationStatus,
   DocumentStageState,
+  DocumentProcessingState,
+  OcrQualityReport,
+  PiiMinimizationReport,
   GroundedMedication,
   GroundedLabResult,
   GroundedClinicalItem,
@@ -56,6 +59,12 @@ export const MedicalRecordUploadModal: React.FC<MedicalRecordUploadModalProps> =
   const [verificationStatus, setVerificationStatus] = useState<VerificationStatus>('Needs Review');
   const [aiStatus, setAiStatus] = useState<'success' | 'unavailable' | 'failed' | 'not_requested'>('not_requested');
   const [notes, setNotes] = useState('');
+
+  // Mentor Review & Safety Pipeline state
+  const [processingStatus, setProcessingStatus] = useState<DocumentProcessingState>('Uploaded');
+  const [ocrQuality, setOcrQuality] = useState<OcrQualityReport | null>(null);
+  const [piiReport, setPiiReport] = useState<PiiMinimizationReport | null>(null);
+  const [dateConflicts, setDateConflicts] = useState<string[]>([]);
 
   // Grounded arrays
   const [groundedMedications, setGroundedMedications] = useState<GroundedMedication[]>([]);
@@ -174,6 +183,11 @@ export const MedicalRecordUploadModal: React.FC<MedicalRecordUploadModalProps> =
       const data = await response.json();
       setIsProcessing(false);
 
+      setProcessingStatus(data.processingStatus || (data.success ? 'Successfully extracted' : 'Needs Verification'));
+      setOcrQuality(data.ocrQuality || null);
+      setPiiReport(data.piiReport || null);
+      setDateConflicts(data.dateConflicts || []);
+
       if (data.success && data.summary) {
         setAiSummary(data.summary);
         setAiStatus('success');
@@ -208,7 +222,7 @@ export const MedicalRecordUploadModal: React.FC<MedicalRecordUploadModalProps> =
         setVerificationStatus('Needs Review');
         setStep('review');
       } else {
-        // AI unavailable or failed
+        // AI unavailable, degraded OCR, or failed schema validation
         setAiStatus('unavailable');
         setAiSummary(null);
         setVerificationStatus('Needs Review');
@@ -239,6 +253,9 @@ export const MedicalRecordUploadModal: React.FC<MedicalRecordUploadModalProps> =
       aiStatus: aiStatus,
       rawText: rawText,
       notes: notes,
+      processingStatus,
+      ocrQuality: ocrQuality || undefined,
+      piiReport: piiReport || undefined,
       groundedMedications,
       groundedLabResults,
       groundedAllergies,
@@ -272,6 +289,9 @@ export const MedicalRecordUploadModal: React.FC<MedicalRecordUploadModalProps> =
       stageState: 'verified',
       rawText: rawText,
       notes: notes,
+      processingStatus: 'Successfully extracted',
+      ocrQuality: ocrQuality || undefined,
+      piiReport: piiReport || undefined,
       groundedMedications: verifiedMeds,
       groundedLabResults: verifiedLabs,
       groundedAllergies,
@@ -300,6 +320,10 @@ export const MedicalRecordUploadModal: React.FC<MedicalRecordUploadModalProps> =
     setStep('select');
     setAiSummary(null);
     setNotes('');
+    setProcessingStatus('Uploaded');
+    setOcrQuality(null);
+    setPiiReport(null);
+    setDateConflicts([]);
     setGroundedMedications([]);
     setGroundedLabResults([]);
     setGroundedAllergies([]);
@@ -527,17 +551,148 @@ export const MedicalRecordUploadModal: React.FC<MedicalRecordUploadModalProps> =
           {(step === 'review' || step === 'edit') && (
             <div className="space-y-6">
               {/* Status Header */}
-              <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-2xl text-xs text-emerald-900 flex items-center justify-between">
+              <div
+                className={`p-3.5 border rounded-2xl text-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 ${
+                  processingStatus === 'Manual Review Required'
+                    ? 'bg-rose-50 border-rose-200 text-rose-900'
+                    : processingStatus === 'Needs Verification'
+                    ? 'bg-amber-50 border-amber-200 text-amber-900'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                }`}
+              >
                 <div className="flex items-center space-x-2">
-                  <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <ShieldCheck
+                    className={`w-4 h-4 shrink-0 ${
+                      processingStatus === 'Manual Review Required'
+                        ? 'text-rose-600'
+                        : processingStatus === 'Needs Verification'
+                        ? 'text-amber-600'
+                        : 'text-emerald-600'
+                    }`}
+                  />
                   <span className="font-semibold">
-                    Extracted facts staged for human verification.
+                    {processingStatus === 'Manual Review Required'
+                      ? 'Automated extraction paused: Direct manual review required.'
+                      : 'Extracted facts staged for human-in-the-loop verification.'}
                   </span>
                 </div>
-                <span className="bg-amber-100 text-amber-900 px-2 py-0.5 rounded text-[10px] font-bold">
-                  Staging State: Staged for Review
-                </span>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span
+                    className={`px-2.5 py-0.5 rounded text-[10.5px] font-bold tracking-tight border ${
+                      processingStatus === 'Manual Review Required'
+                        ? 'bg-rose-100 text-rose-900 border-rose-300'
+                        : processingStatus === 'Needs Verification'
+                        ? 'bg-amber-100 text-amber-900 border-amber-300'
+                        : 'bg-emerald-100 text-emerald-900 border-emerald-300'
+                    }`}
+                  >
+                    Processing Status: {processingStatus}
+                  </span>
+                  <span className="bg-white/80 text-slate-800 border border-slate-200 px-2 py-0.5 rounded text-[10.5px] font-bold">
+                    Staging: Staged for Review
+                  </span>
+                </div>
               </div>
+
+              {/* Mentor Review: OCR Quality & PII Minimization Insights */}
+              {(ocrQuality || piiReport) && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {/* OCR Quality Card */}
+                  {ocrQuality && (
+                    <div
+                      className={`p-3.5 rounded-2xl border text-xs space-y-1.5 ${
+                        ocrQuality.qualityRating === 'unusable' || ocrQuality.qualityRating === 'poor'
+                          ? 'bg-rose-50/70 border-rose-200 text-rose-900'
+                          : ocrQuality.qualityRating === 'marginal'
+                          ? 'bg-amber-50/70 border-amber-200 text-amber-900'
+                          : 'bg-slate-50 border-slate-200 text-slate-800'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-[11px] uppercase tracking-wider text-slate-600">
+                          OCR Extraction Quality
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-tight border ${
+                            ocrQuality.qualityRating === 'unusable' || ocrQuality.qualityRating === 'poor'
+                              ? 'bg-rose-100 text-rose-900 border-rose-300'
+                              : ocrQuality.qualityRating === 'marginal'
+                              ? 'bg-amber-100 text-amber-900 border-amber-300'
+                              : 'bg-emerald-100 text-emerald-900 border-emerald-300'
+                          }`}
+                        >
+                          {ocrQuality.qualityRating} ({ocrQuality.overallScore}/100)
+                        </span>
+                      </div>
+                      <p className="text-[11.5px] leading-relaxed font-medium">
+                        {ocrQuality.userFacingWarning}
+                      </p>
+                      {ocrQuality.flags && ocrQuality.flags.length > 0 && (
+                        <div className="flex flex-wrap gap-1 pt-1">
+                          {ocrQuality.flags.map((flag, idx) => (
+                            <span
+                              key={idx}
+                              className="text-[10px] font-mono bg-white/90 border border-slate-200 px-1.5 py-0.5 rounded text-slate-700"
+                            >
+                              flag: {flag}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* PII Minimization Privacy Shield Card */}
+                  {piiReport && (
+                    <div className="p-3.5 rounded-2xl border border-teal-200 bg-teal-50/60 text-xs text-teal-950 space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center space-x-1.5 font-bold text-[11px] uppercase tracking-wider text-teal-900">
+                          <ShieldCheck className="w-3.5 h-3.5 text-teal-700" />
+                          <span>PII Minimization Shield</span>
+                        </div>
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-teal-100 text-teal-900 border border-teal-300">
+                          {piiReport.redactedCount} Identifiers Protected
+                        </span>
+                      </div>
+                      <p className="text-[11.5px] leading-relaxed text-teal-900 font-medium">
+                        Direct patient identifiers (SSNs, phone numbers, emails, addresses, IDs) were redacted before any AI analysis.
+                      </p>
+                      {piiReport.categoriesFound && piiReport.categoriesFound.length > 0 && (
+                        <div className="flex flex-wrap gap-1 pt-1">
+                          {piiReport.categoriesFound.map((cat, idx) => (
+                            <span
+                              key={idx}
+                              className="text-[10px] font-semibold bg-white/90 border border-teal-200 px-1.5 py-0.5 rounded text-teal-800"
+                            >
+                              protected: {cat}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Date Conflict High-Visibility Banner */}
+              {dateConflicts && dateConflicts.length > 0 && (
+                <div className="p-3.5 bg-amber-50 border-2 border-amber-300 rounded-2xl text-xs text-amber-950 flex items-start space-x-2.5">
+                  <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-bold text-sm text-amber-900">Chronological Date Conflict Detected</p>
+                    <ul className="mt-1 space-y-0.5 list-disc list-inside">
+                      {dateConflicts.map((conflict, i) => (
+                        <li key={i} className="font-semibold text-amber-900">
+                          {conflict}
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="mt-1 text-[11px] text-amber-800">
+                      Please verify or correct the dates manually using the edit fields below.
+                    </p>
+                  </div>
+                </div>
+              )}
 
               {/* Document Overview Metadata */}
               <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200 space-y-3">

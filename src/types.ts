@@ -4,6 +4,16 @@ export type LanguageCode = 'en' | 'hi' | 'ml' | 'ar' | 'es' | 'fr' | 'zh' | 'ru'
 
 export type VerificationStatus = 'Verified' | 'Needs Review' | 'Unable to Verify';
 
+export type GroundingConfidenceStatus = 'GROUNDED' | 'PARTIALLY_GROUNDED' | 'UNVERIFIED';
+
+export type DocumentProcessingState =
+  | 'Processing'
+  | 'Successfully extracted'
+  | 'Needs Verification'
+  | 'AI unavailable'
+  | 'Extraction failed'
+  | 'Manual Review Required';
+
 export type DocumentStageState =
   | 'processing'
   | 'staged_for_review'
@@ -22,7 +32,52 @@ export type FieldVerificationStatus =
 export interface SourceGrounding {
   pageNumber?: number;
   rawSnippet?: string;
+  groundingStatus?: GroundingConfidenceStatus;
+  similarityScore?: number;
+  matchedText?: string;
   boundingBox?: { x: number; y: number; width: number; height: number };
+}
+
+export interface OcrQualityReport {
+  isAcceptable: boolean;
+  qualityRating: 'good' | 'marginal' | 'poor' | 'unusable';
+  qualityScore: number;
+  charCount: number;
+  wordCount: number;
+  unprintableRatio: number;
+  garbageTokenRatio: number;
+  flags: string[];
+  reason?: string;
+  userWarning?: string;
+}
+
+export interface PiiMinimizationReport {
+  minimizedText: string;
+  redactedCount: number;
+  categories: {
+    names: number;
+    phones: number;
+    emails: number;
+    ids: number;
+    dobs: number;
+    addresses: number;
+  };
+}
+
+export interface FailureCaseTestResult {
+  id: string;
+  caseName: string;
+  description: string;
+  sampleInput: string;
+  ocrQualityDetected: 'good' | 'marginal' | 'poor' | 'unusable';
+  piiMinimizationTriggered: boolean;
+  redactedCount: number;
+  geminiProcessingAllowed: boolean;
+  groundingStatus: GroundingConfidenceStatus;
+  humanInTheLoopTriggered: boolean;
+  finalSystemState: DocumentProcessingState;
+  details: string;
+  testedAt: string;
 }
 
 export interface GroundedField<T = string> {
@@ -132,6 +187,9 @@ export interface MedicalRecord {
   aiStatus: 'success' | 'unavailable' | 'failed' | 'not_requested';
   verificationStatus: VerificationStatus;
   stageState: DocumentStageState;
+  processingStatus?: DocumentProcessingState;
+  ocrQuality?: OcrQualityReport;
+  piiReport?: { redactedCount: number; categories?: any };
   confirmedAt?: string;
   rawText?: string;
   notes?: string;
@@ -317,6 +375,7 @@ export interface MedicationDoseLog {
 
 export interface AuditLog {
   id: string;
+  sequenceNumber?: number;
   actorId: string;
   actorEmail: string;
   patientId: string;
@@ -328,6 +387,11 @@ export interface AuditLog {
     details?: string;
     fieldName?: string;
     ipOrAgent?: string;
+    expiryIso?: string;
+    emergencyTokenId?: string;
+    role?: string;
+    sequenceNumber?: number;
+    immutable?: boolean;
   };
 }
 

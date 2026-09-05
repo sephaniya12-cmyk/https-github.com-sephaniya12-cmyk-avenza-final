@@ -98,6 +98,25 @@ export const GroundedFieldCard: React.FC<GroundedFieldCardProps> = ({
               </span>
             )}
 
+            {/* Deterministic Source-Grounding Status Badge */}
+            {source?.groundingStatus && (
+              <span
+                className={`px-2 py-0.5 rounded-md text-[10px] font-bold tracking-tight border ${
+                  source.groundingStatus === 'GROUNDED'
+                    ? 'bg-teal-50 text-teal-800 border-teal-300'
+                    : source.groundingStatus === 'PARTIALLY_GROUNDED'
+                    ? 'bg-amber-50 text-amber-800 border-amber-300'
+                    : 'bg-rose-50 text-rose-800 border-rose-300'
+                }`}
+                title={`Grounding confidence: ${Math.round((source.similarityScore || 0) * 100)}% token overlap`}
+              >
+                {source.groundingStatus === 'GROUNDED' && '✓ Grounded in Document'}
+                {source.groundingStatus === 'PARTIALLY_GROUNDED' && '⚠ Partially Grounded'}
+                {source.groundingStatus === 'UNVERIFIED' && '✕ Ungrounded (Needs Review)'}
+                {typeof source.similarityScore === 'number' && ` (${Math.round(source.similarityScore * 100)}%)`}
+              </span>
+            )}
+
             {getStatusBadge()}
           </div>
 
